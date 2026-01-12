@@ -56,6 +56,7 @@ from sglang.srt.mem_cache.memory_pool import (
 )
 from sglang.srt.tracing.trace import trace_event_batch, trace_slice, trace_slice_end
 from sglang.srt.utils import broadcast_pyobj, point_to_point_pyobj
+from sglang.srt.utils.logprob import wrap_logprobs_with_logits
 
 if TYPE_CHECKING:
     from torch.distributed import ProcessGroup
@@ -415,12 +416,15 @@ class SchedulerDisaggregationPrefillMixin:
         next_token_ids = result.next_token_ids.tolist()
         if batch.return_logprob:
             if logits_output.next_token_logprobs is not None:
-                logits_output.next_token_logprobs = (
-                    logits_output.next_token_logprobs.tolist()
+                logits_output.next_token_logprobs = wrap_logprobs_with_logits(
+                    logits_output.next_token_logprobs,
+                    logits_output.next_token_logprob_logits,
                 )
             if logits_output.input_token_logprobs is not None:
-                logits_output.input_token_logprobs = tuple(
-                    logits_output.input_token_logprobs.tolist()
+                logits_output.input_token_logprobs = wrap_logprobs_with_logits(
+                    logits_output.input_token_logprobs,
+                    logits_output.input_token_logits,
+                    force_tuple=True,
                 )
 
         hidden_state_offset = 0

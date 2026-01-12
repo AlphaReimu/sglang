@@ -111,6 +111,7 @@ from sglang.srt.utils.hf_transformers_utils import (
     get_tokenizer,
     get_tokenizer_from_processor,
 )
+from sglang.srt.utils.logprob import RETURN_LOGIT
 from sglang.utils import TypeBasedDispatcher, get_exception_traceback
 
 asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
@@ -1713,15 +1714,26 @@ class TokenizerManager(TokenizerCommunicatorMixin, TokenizerManagerMultiItemMixi
         token_logprobs_idx: List[int],
         decode_to_text: bool,
     ):
+        def _build_tuple(logprob, token_id, token_text):
+            logit = getattr(logprob, "logit", None) if logprob is not None else None
+            if RETURN_LOGIT:
+                return (logprob, logit, token_id, token_text)
+            return (logprob, token_id, token_text)
+
         if not decode_to_text:
             return [
-                (logprob, token_id, None)
+                _build_tuple(logprob, token_id, None)
                 for logprob, token_id in zip(token_logprobs_val, token_logprobs_idx)
             ]
         else:
             assert self.tokenizer is not None
             token_texts = self.tokenizer.batch_decode(token_logprobs_idx)
-            return list(zip(token_logprobs_val, token_logprobs_idx, token_texts))
+            return [
+                _build_tuple(logprob, token_id, token_text)
+                for logprob, token_id, token_text in zip(
+                    token_logprobs_val, token_logprobs_idx, token_texts
+                )
+            ]
 
     def detokenize_top_logprobs_tokens(
         self,

@@ -57,6 +57,16 @@ class GenerationBatchResult:
                 self.logits_output.input_token_logprobs = (
                     self.logits_output.input_token_logprobs.to("cpu", non_blocking=True)
                 )
+            if self.logits_output.next_token_logprob_logits is not None:
+                self.logits_output.next_token_logprob_logits = (
+                    self.logits_output.next_token_logprob_logits.to(
+                        "cpu", non_blocking=True
+                    )
+                )
+            if self.logits_output.input_token_logits is not None:
+                self.logits_output.input_token_logits = (
+                    self.logits_output.input_token_logits.to("cpu", non_blocking=True)
+                )
         if self.logits_output.hidden_states is not None:
             self.logits_output.hidden_states = self.logits_output.hidden_states.to(
                 "cpu", non_blocking=True
@@ -128,11 +138,13 @@ def get_logprob_dict_from_result(result: GenerationBatchResult) -> dict:
         "extend_input_len_per_req": result.extend_input_len_per_req,
         "extend_logprob_start_len_per_req": result.extend_logprob_start_len_per_req,
         "next_token_logprobs": result.logits_output.next_token_logprobs,
+        "next_token_logprob_logits": result.logits_output.next_token_logprob_logits,
         "next_token_top_logprobs_val": result.logits_output.next_token_top_logprobs_val,
         "next_token_top_logprobs_idx": result.logits_output.next_token_top_logprobs_idx,
         "next_token_token_ids_logprobs_val": result.logits_output.next_token_token_ids_logprobs_val,
         "next_token_token_ids_logprobs_idx": result.logits_output.next_token_token_ids_logprobs_idx,
         "input_token_logprobs": result.logits_output.input_token_logprobs,
+        "input_token_logits": result.logits_output.input_token_logits,
         "input_top_logprobs_val": result.logits_output.input_top_logprobs_val,
         "input_top_logprobs_idx": result.logits_output.input_top_logprobs_idx,
         "input_token_ids_logprobs_val": result.logits_output.input_token_ids_logprobs_val,
@@ -148,6 +160,7 @@ def get_logprob_from_pp_outputs(
         next_token_logits=None,
         hidden_states=None,
         next_token_logprobs=next_pp_outputs["next_token_logprobs"],
+        next_token_logprob_logits=next_pp_outputs.get("next_token_logprob_logits"),
         next_token_top_logprobs_val=next_pp_outputs["next_token_top_logprobs_val"],
         next_token_top_logprobs_idx=next_pp_outputs["next_token_top_logprobs_idx"],
         next_token_token_ids_logprobs_val=next_pp_outputs[
@@ -157,6 +170,7 @@ def get_logprob_from_pp_outputs(
             "next_token_token_ids_logprobs_idx"
         ],
         input_token_logprobs=next_pp_outputs["input_token_logprobs"],
+        input_token_logits=next_pp_outputs.get("input_token_logits"),
         input_top_logprobs_val=next_pp_outputs["input_top_logprobs_val"],
         input_top_logprobs_idx=next_pp_outputs["input_top_logprobs_idx"],
         input_token_ids_logprobs_val=next_pp_outputs["input_token_ids_logprobs_val"],

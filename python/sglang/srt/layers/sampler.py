@@ -88,11 +88,13 @@ class Sampler(nn.Module):
 
         # Preprocess logits (custom processors and NaN handling)
         logits = self._preprocess_logits(logits, sampling_info)
+        logits_for_logprob = None
 
         if sampling_info.is_all_greedy:
             # Use torch.argmax if all requests use greedy sampling
             batch_next_token_ids = torch.argmax(logits, -1)
             if return_logprob:
+                logits_for_logprob = logits
                 logprobs = torch.nn.functional.log_softmax(logits, dim=-1)
         else:
             can_sample_directly_from_probs = (
@@ -100,10 +102,12 @@ class Sampler(nn.Module):
                 and not sampling_info.need_top_k_sampling
                 and not sampling_info.need_min_p_sampling
             )
+            original_logits_for_logprob = None
 
             # If requested, cache probabilities from original logits before temperature scaling.
             if return_logprob and SGLANG_RETURN_ORIGINAL_LOGPROB:
                 probs_without_temp_scaling = torch.softmax(logits, dim=-1)
+                original_logits_for_logprob = logits.clone()
 
             if get_global_server_args().rl_on_policy_target is not None:
                 logits_div_temperature = (
@@ -112,16 +116,24 @@ class Sampler(nn.Module):
                 logprobs_via_logsoftmax_kernel = torch.log_softmax(
                     logits_div_temperature, dim=-1
                 )
+                if return_logprob:
+                    logits_for_logprob = logits_div_temperature
 
             # Post process logits
             logits.div_(sampling_info.temperatures)
+            if return_logprob and logits_for_logprob is None:
+                logits_for_logprob = (
+                    original_logits_for_logprob
+                    if original_logits_for_logprob is not None
+                    else logits
+                )
             # For ascend backend, softmax is not needed before sampling
             if not get_global_server_args().sampling_backend == "ascend" or (
                 return_logprob and not SGLANG_RETURN_ORIGINAL_LOGPROB
             ):
-                logits[:] = torch.softmax(logits, dim=-1)
-            probs = logits
-            del logits
+                probs = torch.softmax(logits, dim=-1)
+            else:
+                probs = logits
 
             if can_sample_directly_from_probs:
                 # when we don't need top-k, top-p, or min-p sampling, we can directly sample from the probs
@@ -180,11 +192,24 @@ class Sampler(nn.Module):
                         min=torch.finfo(probs_without_temp_scaling.dtype).min
                     )
                     del probs_without_temp_scaling
+                    logits_for_logprob = original_logits_for_logprob
                 else:
                     logprobs = torch.log(probs).clamp(min=torch.finfo(probs.dtype).min)
 
         # Attach logprobs to logits_output (in-place modification)
         if return_logprob:
+            if logits_for_logprob is not None:
+                logits_output.next_token_logprob_logits = logits_for_logprob[
+                    torch.arange(
+                        len(batch_next_token_ids), device=logits_for_logprob.device
+                    ),
+                    batch_next_token_ids.to(
+                        device=logits_for_logprob.device, dtype=torch.long
+                    ),
+                ]
+            else:
+                logits_output.next_token_logprob_logits = None
+
             if any(x > 0 for x in top_logprobs_nums):
                 (
                     logits_output.next_token_top_logprobs_val,

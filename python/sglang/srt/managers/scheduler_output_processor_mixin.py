@@ -22,6 +22,7 @@ from sglang.srt.managers.schedule_batch import (
 )
 from sglang.srt.mem_cache.common import release_kv_cache
 from sglang.srt.tracing.trace import trace_slice, trace_slice_batch, trace_slice_end
+from sglang.srt.utils.logprob import wrap_logprobs_with_logits
 
 if TYPE_CHECKING:
     from sglang.srt.managers.scheduler import (
@@ -88,12 +89,15 @@ class SchedulerOutputProcessorMixin:
             next_token_ids = next_token_ids.tolist()
             if batch.return_logprob:
                 if logits_output.next_token_logprobs is not None:
-                    logits_output.next_token_logprobs = (
-                        logits_output.next_token_logprobs.tolist()
+                    logits_output.next_token_logprobs = wrap_logprobs_with_logits(
+                        logits_output.next_token_logprobs,
+                        logits_output.next_token_logprob_logits,
                     )
                 if logits_output.input_token_logprobs is not None:
-                    logits_output.input_token_logprobs = tuple(
-                        logits_output.input_token_logprobs.tolist()
+                    logits_output.input_token_logprobs = wrap_logprobs_with_logits(
+                        logits_output.input_token_logprobs,
+                        logits_output.input_token_logits,
+                        force_tuple=True,
                     )
 
             hidden_state_offset = 0
@@ -328,7 +332,10 @@ class SchedulerOutputProcessorMixin:
         if batch.spec_algorithm.is_none():
             next_token_ids = next_token_ids.tolist()
             if batch.return_logprob:
-                next_token_logprobs = logits_output.next_token_logprobs.tolist()
+                next_token_logprobs = wrap_logprobs_with_logits(
+                    logits_output.next_token_logprobs,
+                    logits_output.next_token_logprob_logits,
+                )
         elif batch.is_v2_eagle:
             next_token_ids = self._resolve_spec_overlap_token_ids(result, batch)
 
