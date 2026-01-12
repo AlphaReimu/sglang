@@ -622,12 +622,14 @@ class Req:
         self.input_logprob_sent: bool = False
         self.input_token_logprobs_val: Optional[List[float]] = None
         self.input_token_logprobs_idx: Optional[List[int]] = None
+        self.input_token_logprobs_lse: Optional[List[float]] = None
         self.input_top_logprobs_val: Optional[List[float]] = None
         self.input_top_logprobs_idx: Optional[List[int]] = None
         self.input_token_ids_logprobs_val: Optional[List[float]] = None
         self.input_token_ids_logprobs_idx: Optional[List[int]] = None
         # Temporary holder to store input_token_logprobs.
         self.input_token_logprobs: Optional[List[Tuple[int]]] = None
+        self.input_token_logsumexp: Optional[List[float]] = None
         self.temp_input_top_logprobs_val: Optional[List[torch.Tensor]] = None
         self.temp_input_top_logprobs_idx: Optional[List[int]] = None
         self.temp_input_token_ids_logprobs_val: Optional[List[float]] = None
@@ -637,6 +639,7 @@ class Req:
             # shape: (bs, 1)
             self.output_token_logprobs_val = []
             self.output_token_logprobs_idx = []
+            self.output_token_logprobs_lse = []
             # shape: (bs, k)
             self.output_top_logprobs_val = []
             self.output_top_logprobs_idx = []
@@ -647,6 +650,8 @@ class Req:
             self.output_token_ids_logprobs_idx = []
         else:
             self.output_token_logprobs_val = self.output_token_logprobs_idx = (
+                self.output_token_logprobs_lse
+            ) = (
                 self.output_top_logprobs_val
             ) = self.output_top_logprobs_idx = self.output_token_ids_logprobs_val = (
                 self.output_token_ids_logprobs_idx

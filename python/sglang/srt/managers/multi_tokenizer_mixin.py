@@ -149,11 +149,17 @@ def _handle_output_by_index(output, i):
             input_token_logprobs_idx=_extract_field_by_index(
                 output, "input_token_logprobs_idx", i, check_length=False
             ),
+            input_token_logprobs_lse=_extract_field_by_index(
+                output, "input_token_logprobs_lse", i, check_length=False
+            ),
             output_token_logprobs_val=_extract_field_by_index(
                 output, "output_token_logprobs_val", i, check_length=False
             ),
             output_token_logprobs_idx=_extract_field_by_index(
                 output, "output_token_logprobs_idx", i, check_length=False
+            ),
+            output_token_logprobs_lse=_extract_field_by_index(
+                output, "output_token_logprobs_lse", i, check_length=False
             ),
             input_top_logprobs_val=_extract_field_by_index(
                 output, "input_top_logprobs_val", i, check_length=False
@@ -228,11 +234,17 @@ def _handle_output_by_index(output, i):
             input_token_logprobs_idx=_extract_field_by_index(
                 output, "input_token_logprobs_idx", i, check_length=False
             ),
+            input_token_logprobs_lse=_extract_field_by_index(
+                output, "input_token_logprobs_lse", i, check_length=False
+            ),
             output_token_logprobs_val=_extract_field_by_index(
                 output, "output_token_logprobs_val", i, check_length=False
             ),
             output_token_logprobs_idx=_extract_field_by_index(
                 output, "output_token_logprobs_idx", i, check_length=False
+            ),
+            output_token_logprobs_lse=_extract_field_by_index(
+                output, "output_token_logprobs_lse", i, check_length=False
             ),
             input_top_logprobs_val=_extract_field_by_index(
                 output, "input_top_logprobs_val", i, check_length=False
@@ -279,6 +291,24 @@ def _handle_output_by_index(output, i):
             prompt_tokens=_extract_field_by_index(output, "prompt_tokens", i),
             completion_tokens=_extract_field_by_index(output, "completion_tokens", i),
             cached_tokens=_extract_field_by_index(output, "cached_tokens", i),
+            input_token_logprobs_val=_extract_field_by_index(
+                output, "input_token_logprobs_val", i, check_length=False
+            ),
+            input_token_logprobs_idx=_extract_field_by_index(
+                output, "input_token_logprobs_idx", i, check_length=False
+            ),
+            input_token_logprobs_lse=_extract_field_by_index(
+                output, "input_token_logprobs_lse", i, check_length=False
+            ),
+            output_token_logprobs_val=_extract_field_by_index(
+                output, "output_token_logprobs_val", i, check_length=False
+            ),
+            output_token_logprobs_idx=_extract_field_by_index(
+                output, "output_token_logprobs_idx", i, check_length=False
+            ),
+            output_token_logprobs_lse=_extract_field_by_index(
+                output, "output_token_logprobs_lse", i, check_length=False
+            ),
             placeholder_tokens_idx=None,
             placeholder_tokens_val=None,
         )

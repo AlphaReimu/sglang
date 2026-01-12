@@ -418,9 +418,17 @@ class SchedulerDisaggregationPrefillMixin:
                 logits_output.next_token_logprobs = (
                     logits_output.next_token_logprobs.tolist()
                 )
+            if logits_output.next_token_logsumexp is not None:
+                logits_output.next_token_logsumexp = (
+                    logits_output.next_token_logsumexp.tolist()
+                )
             if logits_output.input_token_logprobs is not None:
                 logits_output.input_token_logprobs = tuple(
                     logits_output.input_token_logprobs.tolist()
+                )
+            if logits_output.input_token_logsumexp is not None:
+                logits_output.input_token_logsumexp = tuple(
+                    logits_output.input_token_logsumexp.tolist()
                 )
 
         hidden_state_offset = 0

@@ -92,8 +92,10 @@ class GrpcReqState:
     output_ids: List[int] = dataclasses.field(default_factory=list)
     input_token_logprobs_val: List[float] = dataclasses.field(default_factory=list)
     input_token_logprobs_idx: List[int] = dataclasses.field(default_factory=list)
+    input_token_logprobs_lse: List[float] = dataclasses.field(default_factory=list)
     output_token_logprobs_val: List[float] = dataclasses.field(default_factory=list)
     output_token_logprobs_idx: List[int] = dataclasses.field(default_factory=list)
+    output_token_logprobs_lse: List[float] = dataclasses.field(default_factory=list)
     input_top_logprobs_val: List[List[float]] = dataclasses.field(default_factory=list)
     input_top_logprobs_idx: List[List[int]] = dataclasses.field(default_factory=list)
     output_top_logprobs_val: List[List[float]] = dataclasses.field(default_factory=list)
@@ -498,6 +500,17 @@ class GrpcRequestManager:
         if batch_out.input_token_logprobs_val is None:
             return
 
+        input_token_logprobs_lse = (
+            batch_out.input_token_logprobs_lse
+            if batch_out.input_token_logprobs_lse is not None
+            else [[] for _ in batch_out.input_token_logprobs_val]
+        )
+        output_token_logprobs_lse = (
+            batch_out.output_token_logprobs_lse
+            if batch_out.output_token_logprobs_lse is not None
+            else [[] for _ in batch_out.output_token_logprobs_val]
+        )
+
         # Accumulate input token logprobs (only if list is non-empty)
         if len(batch_out.input_token_logprobs_val) > 0:
             state.input_token_logprobs_val.extend(
@@ -506,6 +519,9 @@ class GrpcRequestManager:
             state.input_token_logprobs_idx.extend(
                 batch_out.input_token_logprobs_idx[batch_index]
             )
+            state.input_token_logprobs_lse.extend(
+                input_token_logprobs_lse[batch_index]
+            )
 
         # Always accumulate output token logprobs
         state.output_token_logprobs_val.extend(
@@ -513,6 +529,9 @@ class GrpcRequestManager:
         )
         state.output_token_logprobs_idx.extend(
             batch_out.output_token_logprobs_idx[batch_index]
+        )
+        state.output_token_logprobs_lse.extend(
+            output_token_logprobs_lse[batch_index]
         )
 
         # Handle top logprobs if requested
@@ -600,6 +619,7 @@ class GrpcRequestManager:
                     output_data["input_logprobs"] = {
                         "token_logprobs_val": state.input_token_logprobs_val,
                         "token_logprobs_idx": state.input_token_logprobs_idx,
+                        "token_logprobs_lse": state.input_token_logprobs_lse,
                         "top_logprobs_val": state.input_top_logprobs_val,
                         "top_logprobs_idx": state.input_top_logprobs_idx,
                     }
@@ -609,6 +629,7 @@ class GrpcRequestManager:
                     output_data["input_logprobs"] = {
                         "token_logprobs_val": state.input_token_logprobs_val,
                         "token_logprobs_idx": state.input_token_logprobs_idx,
+                        "token_logprobs_lse": state.input_token_logprobs_lse,
                         "top_logprobs_val": state.input_top_logprobs_val,
                         "top_logprobs_idx": state.input_top_logprobs_idx,
                     }
@@ -633,6 +654,7 @@ class GrpcRequestManager:
                     output_data["output_logprobs"] = {
                         "token_logprobs_val": batch_out.output_token_logprobs_val[i],
                         "token_logprobs_idx": get_part("output_token_logprobs_idx"),
+                        "token_logprobs_lse": get_part("output_token_logprobs_lse"),
                         "top_logprobs_val": get_part("output_top_logprobs_val"),
                         "top_logprobs_idx": get_part("output_top_logprobs_idx"),
                     }
@@ -641,6 +663,7 @@ class GrpcRequestManager:
                     output_data["output_logprobs"] = {
                         "token_logprobs_val": state.output_token_logprobs_val,
                         "token_logprobs_idx": state.output_token_logprobs_idx,
+                        "token_logprobs_lse": state.output_token_logprobs_lse,
                         "top_logprobs_val": state.output_top_logprobs_val,
                         "top_logprobs_idx": state.output_top_logprobs_idx,
                     }

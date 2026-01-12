@@ -57,6 +57,7 @@ _is_npu = is_npu()
 @dataclasses.dataclass
 class InputLogprobsResult:
     input_token_logprobs: torch.Tensor
+    input_token_logsumexp: torch.Tensor
     input_top_logprobs_val: Optional[List] = None
     input_top_logprobs_idx: Optional[List] = None
     input_token_ids_logprobs_val: Optional[List] = None
@@ -76,6 +77,8 @@ class LogitsProcessorOutput:
     ## Part 2: This part will be assigned in python/sglang/srt/layers/sampler.py::Sampler
     # he log probs of output tokens, if SGLANG_RETURN_ORIGINAL_LOGPROB = True, will get the log probs before applying temperature. If False, will get the log probs before applying temperature.
     next_token_logprobs: Optional[torch.Tensor] = None
+    # The logsumexp term associated with next_token_logprobs.
+    next_token_logsumexp: Optional[torch.Tensor] = None
     # The logprobs and ids of the top-k tokens in output positions. shape: [#seq, k]
     next_token_top_logprobs_val: Optional[List] = None
     next_token_top_logprobs_idx: Optional[List] = None
@@ -89,6 +92,8 @@ class LogitsProcessorOutput:
     ## Part 3: Prefill-only. This part will be assigned in python/sglang/srt/layers/logits_processor.py::LogitsProcessor
     # The logprobs of input tokens.        shape: [#token]
     input_token_logprobs: Optional[torch.Tensor] = None
+    # The logsumexp term associated with input_token_logprobs. shape: [#token]
+    input_token_logsumexp: Optional[torch.Tensor] = None
     # The logprobs and ids of the top-k tokens in input positions.  shape: [#seq, #token, k]
     input_top_logprobs_val: List = None
     input_top_logprobs_idx: List = None
@@ -364,10 +369,13 @@ class LogitsProcessor(nn.Module):
 
         # For input_token_logprobs, use delimiter token logprobs
         input_token_logprobs = sliced_logprobs[:, delimiter_token]
+        token_logits = sliced_logits[:, delimiter_token]
+        input_token_logsumexp = token_logits - input_token_logprobs
 
         return LogitsProcessorOutput(
             next_token_logits=None,  # Multi-item scoring doesn't need next token logits
             input_token_logprobs=input_token_logprobs,
+            input_token_logsumexp=input_token_logsumexp,
             input_top_logprobs_val=input_top_logprobs_val,
             input_top_logprobs_idx=input_top_logprobs_idx,
             input_token_ids_logprobs_val=input_token_ids_logprobs_val,
@@ -613,16 +621,25 @@ class LogitsProcessor(nn.Module):
             next_token_logits=sampled_logits,
             hidden_states=hidden_states_to_store,
             input_token_logprobs=logprobs_result.input_token_logprobs,
+            input_token_logsumexp=logprobs_result.input_token_logsumexp,
             input_top_logprobs_val=logprobs_result.input_top_logprobs_val,
             input_top_logprobs_idx=logprobs_result.input_top_logprobs_idx,
             input_token_ids_logprobs_val=logprobs_result.input_token_ids_logprobs_val,
             input_token_ids_logprobs_idx=logprobs_result.input_token_ids_logprobs_idx,
         )
 
-    def _process_input_logprobs(self, input_logprobs, logits_metadata):
+    def _process_input_logprobs(self, input_logits, logits_metadata):
+        token_ids = logits_metadata.extend_input_logprob_token_ids_gpu
+        token_logits = input_logits[
+            torch.arange(input_logits.shape[0], device=input_logits.device), token_ids
+        ]
+
         input_logprobs = self.compute_temp_top_p_normalized_logprobs(
-            input_logprobs, logits_metadata
+            input_logits, logits_metadata
         )
+
+        if logits_metadata.temp_scaled_logprobs:
+            token_logits = token_logits / logits_metadata.temperature.view(-1)
 
         # Get the logprob of top-k tokens
         if logits_metadata.extend_return_top_logprob:
@@ -646,9 +663,11 @@ class LogitsProcessor(nn.Module):
             torch.arange(input_logprobs.shape[0], device=input_logprobs.device),
             logits_metadata.extend_input_logprob_token_ids_gpu,
         ]
+        input_token_logsumexp = token_logits - input_token_logprobs
 
         return InputLogprobsResult(
             input_token_logprobs=input_token_logprobs,
+            input_token_logsumexp=input_token_logsumexp,
             input_top_logprobs_val=input_top_logprobs_val,
             input_top_logprobs_idx=input_top_logprobs_idx,
             input_token_ids_logprobs_val=input_token_ids_logprobs_val,
@@ -680,6 +699,7 @@ class LogitsProcessor(nn.Module):
         num_chunks = (total_size + chunk_size - 1) // chunk_size
 
         input_token_logprobs = []
+        input_token_logsumexp = []
         if logits_metadata.extend_return_top_logprob:
             input_top_logprobs_val = []
             input_top_logprobs_idx = []
@@ -749,12 +769,24 @@ class LogitsProcessor(nn.Module):
                 if logits_metadata.top_p is not None
                 else None
             )
+            chunk_input_logits = chunk_input_logprobs
+            chunk_token_ids = logits_metadata.extend_input_logprob_token_ids_gpu[
+                mask_indices
+            ]
+            chunk_token_logits = chunk_input_logits[
+                torch.arange(
+                    chunk_input_logits.shape[0], device=chunk_input_logits.device
+                ),
+                chunk_token_ids,
+            ]
             chunk_input_logprobs = self.compute_temp_top_p_normalized_logprobs(
-                chunk_input_logprobs,
+                chunk_input_logits,
                 logits_metadata,
                 chunk_top_p,
                 chunk_temperature,
             )
+            if chunk_temperature is not None:
+                chunk_token_logits = chunk_token_logits / chunk_temperature.view(-1)
 
             # For each chunk, we need to get the slice of the token_to_seq_idx
             chunk_slice = slice(
@@ -798,16 +830,19 @@ class LogitsProcessor(nn.Module):
                 torch.arange(
                     chunk_input_logprobs.shape[0], device=chunk_input_logprobs.device
                 ),
-                logits_metadata.extend_input_logprob_token_ids_gpu[mask_indices],
+                chunk_token_ids,
             ]
             input_token_logprobs.append(chunk_input_token_logprobs)
+            input_token_logsumexp.append(chunk_token_logits - chunk_input_token_logprobs)
 
         # Concatenate the results
         input_token_logprobs = torch.cat(input_token_logprobs, dim=0)
+        input_token_logsumexp = torch.cat(input_token_logsumexp, dim=0)
 
         return (
             InputLogprobsResult(
                 input_token_logprobs=input_token_logprobs,
+                input_token_logsumexp=input_token_logsumexp,
                 input_top_logprobs_val=input_top_logprobs_val,
                 input_top_logprobs_idx=input_top_logprobs_idx,
                 input_token_ids_logprobs_val=input_token_ids_logprobs_val,

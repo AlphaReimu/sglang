@@ -150,8 +150,10 @@ class ReqState:
     output_ids: List[int] = dataclasses.field(default_factory=list)
     input_token_logprobs_val: List[float] = dataclasses.field(default_factory=list)
     input_token_logprobs_idx: List[int] = dataclasses.field(default_factory=list)
+    input_token_logprobs_lse: List[float] = dataclasses.field(default_factory=list)
     output_token_logprobs_val: List[float] = dataclasses.field(default_factory=list)
     output_token_logprobs_idx: List[int] = dataclasses.field(default_factory=list)
+    output_token_logprobs_lse: List[float] = dataclasses.field(default_factory=list)
     input_top_logprobs_val: List[List[float]] = dataclasses.field(default_factory=list)
     input_top_logprobs_idx: List[List[int]] = dataclasses.field(default_factory=list)
     output_top_logprobs_val: List[List[float]] = dataclasses.field(default_factory=list)
@@ -1608,11 +1610,13 @@ class TokenizerManager(TokenizerCommunicatorMixin, TokenizerManagerMultiItemMixi
         meta_info["input_token_logprobs"] = self.detokenize_logprob_tokens(
             state.input_token_logprobs_val,
             state.input_token_logprobs_idx,
+            state.input_token_logprobs_lse,
             return_text_in_logprobs,
         )
         meta_info["output_token_logprobs"] = self.detokenize_logprob_tokens(
             state.output_token_logprobs_val,
             state.output_token_logprobs_idx,
+            state.output_token_logprobs_lse,
             return_text_in_logprobs,
         )
 
@@ -1655,6 +1659,17 @@ class TokenizerManager(TokenizerCommunicatorMixin, TokenizerManagerMultiItemMixi
         if recv_obj.input_token_logprobs_val is None:
             return
 
+        input_token_logprobs_lse = (
+            recv_obj.input_token_logprobs_lse
+            if recv_obj.input_token_logprobs_lse is not None
+            else [[] for _ in recv_obj.input_token_logprobs_val]
+        )
+        output_token_logprobs_lse = (
+            recv_obj.output_token_logprobs_lse
+            if recv_obj.output_token_logprobs_lse is not None
+            else [[] for _ in recv_obj.output_token_logprobs_val]
+        )
+
         if len(recv_obj.input_token_logprobs_val) > 0:
             state.input_token_logprobs_val.extend(
                 recv_obj.input_token_logprobs_val[recv_obj_index]
@@ -1662,11 +1677,17 @@ class TokenizerManager(TokenizerCommunicatorMixin, TokenizerManagerMultiItemMixi
             state.input_token_logprobs_idx.extend(
                 recv_obj.input_token_logprobs_idx[recv_obj_index]
             )
+            state.input_token_logprobs_lse.extend(
+                input_token_logprobs_lse[recv_obj_index]
+            )
         state.output_token_logprobs_val.extend(
             recv_obj.output_token_logprobs_val[recv_obj_index]
         )
         state.output_token_logprobs_idx.extend(
             recv_obj.output_token_logprobs_idx[recv_obj_index]
+        )
+        state.output_token_logprobs_lse.extend(
+            output_token_logprobs_lse[recv_obj_index]
         )
 
         if top_logprobs_num > 0:
@@ -1711,17 +1732,35 @@ class TokenizerManager(TokenizerCommunicatorMixin, TokenizerManagerMultiItemMixi
         self,
         token_logprobs_val: List[float],
         token_logprobs_idx: List[int],
+        token_logprobs_lse: List[float],
         decode_to_text: bool,
     ):
+        if not token_logprobs_lse or len(token_logprobs_lse) < len(
+            token_logprobs_val
+        ):
+            base_lse = token_logprobs_lse or []
+            token_logprobs_lse = base_lse + [None] * (
+                len(token_logprobs_val) - len(base_lse)
+            )
+
         if not decode_to_text:
             return [
-                (logprob, token_id, None)
-                for logprob, token_id in zip(token_logprobs_val, token_logprobs_idx)
+                (logprob, logsumexp, token_id, None)
+                for logprob, logsumexp, token_id in zip(
+                    token_logprobs_val, token_logprobs_lse, token_logprobs_idx
+                )
             ]
         else:
             assert self.tokenizer is not None
             token_texts = self.tokenizer.batch_decode(token_logprobs_idx)
-            return list(zip(token_logprobs_val, token_logprobs_idx, token_texts))
+            return list(
+                zip(
+                    token_logprobs_val,
+                    token_logprobs_lse,
+                    token_logprobs_idx,
+                    token_texts,
+                )
+            )
 
     def detokenize_top_logprobs_tokens(
         self,
@@ -1736,7 +1775,10 @@ class TokenizerManager(TokenizerCommunicatorMixin, TokenizerManagerMultiItemMixi
             if token_logprobs_val[i]:
                 ret.append(
                     self.detokenize_logprob_tokens(
-                        token_logprobs_val[i], token_logprobs_idx[i], decode_to_text
+                        token_logprobs_val[i],
+                        token_logprobs_idx[i],
+                        [None for _ in token_logprobs_val[i]],
+                        decode_to_text,
                     )
                 )
             else:

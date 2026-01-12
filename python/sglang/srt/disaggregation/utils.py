@@ -113,6 +113,9 @@ class MetadataBuffers:
             self.output_token_logprobs_val = torch.zeros(
                 (size, 16), dtype=torch.float32, device=device
             )
+            self.output_token_logprobs_lse = torch.zeros(
+                (size, 16), dtype=torch.float32, device=device
+            )
             self.output_token_logprobs_idx = torch.zeros(
                 (size, 16), dtype=torch.int32, device=device
             )
@@ -138,6 +141,7 @@ class MetadataBuffers:
             self.output_ids.data_ptr(),
             self.cached_tokens.data_ptr(),
             self.output_token_logprobs_val.data_ptr(),
+            self.output_token_logprobs_lse.data_ptr(),
             self.output_token_logprobs_idx.data_ptr(),
             self.output_top_logprobs_val.data_ptr(),
             self.output_top_logprobs_idx.data_ptr(),
@@ -149,6 +153,7 @@ class MetadataBuffers:
             self.output_ids.nbytes,
             self.cached_tokens.nbytes,
             self.output_token_logprobs_val.nbytes,
+            self.output_token_logprobs_lse.nbytes,
             self.output_token_logprobs_idx.nbytes,
             self.output_top_logprobs_val.nbytes,
             self.output_top_logprobs_idx.nbytes,
@@ -160,6 +165,7 @@ class MetadataBuffers:
             self.output_ids[0].nbytes,
             self.cached_tokens[0].nbytes,
             self.output_token_logprobs_val[0].nbytes,
+            self.output_token_logprobs_lse[0].nbytes,
             self.output_token_logprobs_idx[0].nbytes,
             self.output_top_logprobs_val[0].nbytes,
             self.output_top_logprobs_idx[0].nbytes,
@@ -174,6 +180,7 @@ class MetadataBuffers:
             self.output_ids[idx],
             self.cached_tokens[idx],
             self.output_token_logprobs_val[idx],
+            self.output_token_logprobs_lse[idx],
             self.output_token_logprobs_idx[idx],
             self.output_top_logprobs_val[idx],
             self.output_top_logprobs_idx[idx],
@@ -190,6 +197,10 @@ class MetadataBuffers:
             if req.output_token_logprobs_val:  # not none or empty list
                 self.output_token_logprobs_val[req.metadata_buffer_index][0] = (
                     req.output_token_logprobs_val[0]
+                )
+            if req.output_token_logprobs_lse and req.output_token_logprobs_lse[0] is not None:
+                self.output_token_logprobs_lse[req.metadata_buffer_index][0] = (
+                    req.output_token_logprobs_lse[0]
                 )
             if req.output_token_logprobs_idx:  # not none or empty list
                 self.output_token_logprobs_idx[req.metadata_buffer_index][0] = (
@@ -354,7 +365,15 @@ def prepare_abort(req: Req, error_message: str, status_code=None):
     if req.return_logprob:
         req.input_token_logprobs_val = []
         req.input_token_logprobs_idx = []
+        req.input_token_logprobs_lse = []
         req.input_top_logprobs_val = []
         req.input_top_logprobs_idx = []
         req.input_token_ids_logprobs_val = []
         req.input_token_ids_logprobs_idx = []
+        req.output_token_logprobs_lse = []
+        req.output_token_logprobs_val = []
+        req.output_token_logprobs_idx = []
+        req.output_top_logprobs_val = []
+        req.output_top_logprobs_idx = []
+        req.output_token_ids_logprobs_val = []
+        req.output_token_ids_logprobs_idx = []

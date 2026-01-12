@@ -926,8 +926,10 @@ class BatchTokenIDOutput(
     # Logprobs
     input_token_logprobs_val: List[float]
     input_token_logprobs_idx: List[int]
+    input_token_logprobs_lse: List[float]
     output_token_logprobs_val: List[float]
     output_token_logprobs_idx: List[int]
+    output_token_logprobs_lse: List[float]
     input_top_logprobs_val: List[List]
     input_top_logprobs_idx: List[List]
     output_top_logprobs_val: List[List]
@@ -959,8 +961,10 @@ class BatchMultimodalDecodeReq(BaseBatchReq):
     decoded_ids: List[int]
     input_token_logprobs_val: List[float]
     input_token_logprobs_idx: List[int]
+    input_token_logprobs_lse: List[float]
     output_token_logprobs_val: List[float]
     output_token_logprobs_idx: List[int]
+    output_token_logprobs_lse: List[float]
     read_offsets: List[int]
     skip_special_tokens: List[bool]
     spaces_between_special_tokens: List[bool]
@@ -1005,8 +1009,10 @@ class BatchStrOutput(
     # Logprobs
     input_token_logprobs_val: List[float]
     input_token_logprobs_idx: List[int]
+    input_token_logprobs_lse: List[float]
     output_token_logprobs_val: List[float]
     output_token_logprobs_idx: List[int]
+    output_token_logprobs_lse: List[float]
     input_top_logprobs_val: List[List]
     input_top_logprobs_idx: List[List]
     output_top_logprobs_val: List[List]
@@ -1044,8 +1050,10 @@ class BatchMultimodalOutput(BaseBatchReq):
     # probability values for input tokens and output tokens
     input_token_logprobs_val: List[List[float]]
     input_token_logprobs_idx: List[List[int]]
+    input_token_logprobs_lse: List[List[float]]
     output_token_logprobs_val: List[List[float]]
     output_token_logprobs_idx: List[List[int]]
+    output_token_logprobs_lse: List[List[float]]
 
     # Token counts
     prompt_tokens: List[int]

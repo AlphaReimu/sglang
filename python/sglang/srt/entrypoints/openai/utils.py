@@ -19,7 +19,11 @@ def to_openai_style_logprobs(
     ret_logprobs = LogProbs()
 
     def append_token_logprobs(token_logprobs):
-        for logprob, _, token_text in token_logprobs:
+        for token in token_logprobs:
+            if len(token) == 4:
+                logprob, _, _, token_text = token
+            else:
+                logprob, _, token_text = token
             ret_logprobs.tokens.append(token_text)
             ret_logprobs.token_logprobs.append(logprob)
 
@@ -29,9 +33,14 @@ def to_openai_style_logprobs(
     def append_top_logprobs(top_logprobs):
         for tokens in top_logprobs:
             if tokens is not None:
-                ret_logprobs.top_logprobs.append(
-                    {token[2]: token[0] for token in tokens}
-                )
+                top_logprob_dict = {}
+                for token in tokens:
+                    if len(token) == 4:
+                        logprob, _, _, token_text = token
+                    else:
+                        logprob, _, token_text = token
+                    top_logprob_dict[token_text] = logprob
+                ret_logprobs.top_logprobs.append(top_logprob_dict)
             else:
                 ret_logprobs.top_logprobs.append(None)
 

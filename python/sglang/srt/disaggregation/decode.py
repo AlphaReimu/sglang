@@ -688,6 +688,7 @@ class DecodeTransferQueue:
             output_id,
             cached_tokens,
             output_token_logprobs_val,
+            output_token_logprobs_lse,
             output_token_logprobs_idx,
             output_top_logprobs_val,
             output_top_logprobs_idx,
@@ -706,6 +707,9 @@ class DecodeTransferQueue:
         if decode_req.req.return_logprob:
             decode_req.req.output_token_logprobs_val.append(
                 output_token_logprobs_val[0].item()
+            )
+            decode_req.req.output_token_logprobs_lse.append(
+                output_token_logprobs_lse[0].item()
             )
             decode_req.req.output_token_logprobs_idx.append(
                 output_token_logprobs_idx[0].item()

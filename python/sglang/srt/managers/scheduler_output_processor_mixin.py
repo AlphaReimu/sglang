@@ -91,9 +91,17 @@ class SchedulerOutputProcessorMixin:
                     logits_output.next_token_logprobs = (
                         logits_output.next_token_logprobs.tolist()
                     )
+                if logits_output.next_token_logsumexp is not None:
+                    logits_output.next_token_logsumexp = (
+                        logits_output.next_token_logsumexp.tolist()
+                    )
                 if logits_output.input_token_logprobs is not None:
                     logits_output.input_token_logprobs = tuple(
                         logits_output.input_token_logprobs.tolist()
+                    )
+                if logits_output.input_token_logsumexp is not None:
+                    logits_output.input_token_logsumexp = tuple(
+                        logits_output.input_token_logsumexp.tolist()
                     )
 
             hidden_state_offset = 0
@@ -324,11 +332,17 @@ class SchedulerOutputProcessorMixin:
             result.next_token_ids,
             result.can_run_cuda_graph,
         )
+        next_token_logsumexp = None
 
         if batch.spec_algorithm.is_none():
             next_token_ids = next_token_ids.tolist()
             if batch.return_logprob:
                 next_token_logprobs = logits_output.next_token_logprobs.tolist()
+                next_token_logsumexp = (
+                    logits_output.next_token_logsumexp.tolist()
+                    if logits_output.next_token_logsumexp is not None
+                    else None
+                )
         elif batch.is_v2_eagle:
             next_token_ids = self._resolve_spec_overlap_token_ids(result, batch)
 
@@ -374,6 +388,9 @@ class SchedulerOutputProcessorMixin:
             if req.return_logprob and batch.spec_algorithm.is_none():
                 # speculative worker handles logprob in speculative decoding
                 req.output_token_logprobs_val.append(next_token_logprobs[i])
+                req.output_token_logprobs_lse.append(
+                    next_token_logsumexp[i] if next_token_logsumexp is not None else None
+                )
                 req.output_token_logprobs_idx.append(next_token_id)
                 if req.top_logprobs_num > 0:
                     req.output_top_logprobs_val.append(
@@ -425,7 +442,10 @@ class SchedulerOutputProcessorMixin:
             self.log_decode_stats(can_run_cuda_graph, running_batch=batch)
 
     def _process_input_token_logprobs(
-        self, req: Req, input_token_logprobs: List
+        self,
+        req: Req,
+        input_token_logprobs: List,
+        input_token_logsumexp: List,
     ) -> None:
         """Process input token logprobs values and indices."""
         is_multi_item_scoring = self._is_multi_item_scoring(req)
@@ -434,9 +454,11 @@ class SchedulerOutputProcessorMixin:
         if is_multi_item_scoring:
             # Multi-item scoring: use all logprobs as-is
             req.input_token_logprobs_val = input_token_logprobs
+            req.input_token_logprobs_lse = input_token_logsumexp
         else:
             # Regular request: add None at start, remove last (sampling token)
             req.input_token_logprobs_val = [None] + input_token_logprobs[:-1]
+            req.input_token_logprobs_lse = [None] + input_token_logsumexp[:-1]
 
         # Process logprob indices based on scoring type
         if is_multi_item_scoring:
@@ -595,6 +617,8 @@ class SchedulerOutputProcessorMixin:
         assert output.input_token_logprobs is not None
         if req.input_token_logprobs is None:
             req.input_token_logprobs = []
+        if req.input_token_logsumexp is None:
+            req.input_token_logsumexp = []
         if req.temp_input_top_logprobs_val is None:
             req.temp_input_top_logprobs_val = []
         if req.temp_input_top_logprobs_idx is None:
@@ -618,6 +642,14 @@ class SchedulerOutputProcessorMixin:
             logprob_pt : logprob_pt + num_input_logprobs
         ]
         req.input_token_logprobs.extend(input_token_logprobs)
+        if output.input_token_logsumexp is not None:
+            assert isinstance(output.input_token_logsumexp, tuple)
+            input_token_logsumexp = output.input_token_logsumexp[
+                logprob_pt : logprob_pt + num_input_logprobs
+            ]
+        else:
+            input_token_logsumexp = [None for _ in range(num_input_logprobs)]
+        req.input_token_logsumexp.extend(input_token_logsumexp)
 
         if req.top_logprobs_num > 0:
             req.temp_input_top_logprobs_val.append(output.input_top_logprobs_val[i])
@@ -633,14 +665,18 @@ class SchedulerOutputProcessorMixin:
 
         if last_prefill_chunk:
             input_token_logprobs = req.input_token_logprobs
+            input_token_logsumexp = req.input_token_logsumexp
             req.input_token_logprobs = None
+            req.input_token_logsumexp = None
             assert req.input_token_logprobs_val is None
             assert req.input_token_logprobs_idx is None
             assert req.input_top_logprobs_val is None
             assert req.input_top_logprobs_idx is None
 
             # Process all input logprob types using helper functions
-            self._process_input_token_logprobs(req, input_token_logprobs)
+            self._process_input_token_logprobs(
+                req, input_token_logprobs, input_token_logsumexp
+            )
             self._process_input_top_logprobs(req)
 
             self._process_input_token_ids_logprobs(req)
@@ -648,6 +684,7 @@ class SchedulerOutputProcessorMixin:
             if req.return_logprob:
                 relevant_tokens_len = self._calculate_relevant_tokens_len(req)
                 assert len(req.input_token_logprobs_val) == relevant_tokens_len
+                assert len(req.input_token_logprobs_lse) == relevant_tokens_len
                 assert len(req.input_token_logprobs_idx) == relevant_tokens_len
                 if req.top_logprobs_num > 0:
                     assert len(req.input_top_logprobs_val) == relevant_tokens_len
@@ -668,6 +705,11 @@ class SchedulerOutputProcessorMixin:
         """Attach logprobs to the return values."""
         if output.next_token_logprobs is not None:
             req.output_token_logprobs_val.append(output.next_token_logprobs[i])
+            req.output_token_logprobs_lse.append(
+                output.next_token_logsumexp[i]
+                if output.next_token_logsumexp is not None
+                else None
+            )
             req.output_token_logprobs_idx.append(next_token_ids[i])
 
         # Only add input logprobs if there are input tokens to process
@@ -710,6 +752,8 @@ class SchedulerOutputProcessorMixin:
             req.input_token_logprobs_val = []
         if req.input_token_logprobs_idx is None:
             req.input_token_logprobs_idx = []
+        if req.input_token_logprobs_lse is None:
+            req.input_token_logprobs_lse = []
         if req.input_top_logprobs_val is None:
             req.input_top_logprobs_val = []
         if req.input_top_logprobs_idx is None:
@@ -765,8 +809,10 @@ class SchedulerOutputProcessorMixin:
         if return_logprob:
             input_token_logprobs_val = []
             input_token_logprobs_idx = []
+            input_token_logprobs_lse = []
             output_token_logprobs_val = []
             output_token_logprobs_idx = []
+            output_token_logprobs_lse = []
             input_top_logprobs_val = []
             input_top_logprobs_idx = []
             output_top_logprobs_val = []
@@ -777,8 +823,10 @@ class SchedulerOutputProcessorMixin:
             output_token_ids_logprobs_idx = []
         else:
             input_token_logprobs_val = input_token_logprobs_idx = (
-                output_token_logprobs_val
-            ) = output_token_logprobs_idx = input_top_logprobs_val = (
+                input_token_logprobs_lse
+            ) = output_token_logprobs_val = output_token_logprobs_idx = (
+                output_token_logprobs_lse
+            ) = input_top_logprobs_val = (
                 input_top_logprobs_idx
             ) = output_top_logprobs_val = output_top_logprobs_idx = (
                 input_token_ids_logprobs_val
@@ -883,6 +931,7 @@ class SchedulerOutputProcessorMixin:
                     ):
                         input_token_logprobs_val.append(req.input_token_logprobs_val)
                         input_token_logprobs_idx.append(req.input_token_logprobs_idx)
+                        input_token_logprobs_lse.append(req.input_token_logprobs_lse)
                         input_top_logprobs_val.append(req.input_top_logprobs_val)
                         input_top_logprobs_idx.append(req.input_top_logprobs_idx)
                         input_token_ids_logprobs_val.append(
@@ -895,6 +944,7 @@ class SchedulerOutputProcessorMixin:
                     else:
                         input_token_logprobs_val.append([])
                         input_token_logprobs_idx.append([])
+                        input_token_logprobs_lse.append([])
                         input_top_logprobs_val.append([])
                         input_top_logprobs_idx.append([])
                         input_token_ids_logprobs_val.append([])
@@ -903,6 +953,11 @@ class SchedulerOutputProcessorMixin:
                     if req.return_logprob:
                         output_token_logprobs_val.append(
                             req.output_token_logprobs_val[
+                                send_output_token_logprobs_offset:
+                            ]
+                        )
+                        output_token_logprobs_lse.append(
+                            req.output_token_logprobs_lse[
                                 send_output_token_logprobs_offset:
                             ]
                         )
@@ -936,6 +991,7 @@ class SchedulerOutputProcessorMixin:
                         )
                     else:
                         output_token_logprobs_val.append([])
+                        output_token_logprobs_lse.append([])
                         output_token_logprobs_idx.append([])
                         output_top_logprobs_val.append([])
                         output_top_logprobs_idx.append([])
@@ -982,8 +1038,10 @@ class SchedulerOutputProcessorMixin:
                     cached_tokens=cached_tokens,
                     input_token_logprobs_val=input_token_logprobs_val,
                     input_token_logprobs_idx=input_token_logprobs_idx,
+                    input_token_logprobs_lse=input_token_logprobs_lse,
                     output_token_logprobs_val=output_token_logprobs_val,
                     output_token_logprobs_idx=output_token_logprobs_idx,
+                    output_token_logprobs_lse=output_token_logprobs_lse,
                     input_top_logprobs_val=input_top_logprobs_val,
                     input_top_logprobs_idx=input_top_logprobs_idx,
                     output_top_logprobs_val=output_top_logprobs_val,

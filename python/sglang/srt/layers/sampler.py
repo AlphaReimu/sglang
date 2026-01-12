@@ -88,6 +88,19 @@ class Sampler(nn.Module):
 
         # Preprocess logits (custom processors and NaN handling)
         logits = self._preprocess_logits(logits, sampling_info)
+        logsumexp = None
+        if return_logprob:
+            if sampling_info.is_all_greedy:
+                logits_for_logprob = logits
+            elif get_global_server_args().rl_on_policy_target is not None:
+                logits_for_logprob = (
+                    logits.bfloat16().div(sampling_info.temperatures).bfloat16()
+                )
+            elif SGLANG_RETURN_ORIGINAL_LOGPROB:
+                logits_for_logprob = logits
+            else:
+                logits_for_logprob = logits / sampling_info.temperatures
+            logsumexp = torch.logsumexp(logits_for_logprob, dim=-1)
 
         if sampling_info.is_all_greedy:
             # Use torch.argmax if all requests use greedy sampling
@@ -201,6 +214,7 @@ class Sampler(nn.Module):
                 torch.arange(len(batch_next_token_ids), device=sampling_info.device),
                 batch_next_token_ids,
             ]
+            logits_output.next_token_logsumexp = logsumexp
 
         if SYNC_TOKEN_IDS_ACROSS_TP or sampling_info.grammars:
             # For performance reasons, SGLang does not sync the final token IDs across TP ranks by default.
